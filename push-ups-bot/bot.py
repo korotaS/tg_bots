@@ -23,12 +23,28 @@ load_dotenv(Path(__file__).resolve().parent / ".env")
 TOKEN = os.getenv("TELEGRAM_TOKEN")
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY")
 CHAT_ID = os.getenv("CHAT_ID")
-DATA_FILE = Path(__file__).resolve().parent / "data" / "data.json"
+DATA_DIR = Path(__file__).resolve().parent / "data"
+DATA_FILE = DATA_DIR / "data.json"
+LEGACY_DATA_FILE = Path(__file__).resolve().parent / "data.json"
 TZ = timezone("Europe/Moscow")
 
 DEFAULT_THRESHOLD = 125
 DAY_TO_THRESHOLD = {0: 125, 1: 75, 2: 125, 3: 75, 4: 125, 5: 75, 6: 0}
+POX_MSG = "💸 Pox chka"
 # ==========================================
+
+
+class PaymentRequired(Exception):
+    pass
+
+
+def _raise_if_402(exc):
+    resp = getattr(exc, "response", None)
+    if resp is not None and resp.status_code == 402:
+        raise PaymentRequired from exc
+    msg = str(exc)
+    if "402" in msg and "Payment Required" in msg:
+        raise PaymentRequired from exc
 
 data = defaultdict(list)
 config = {"threshold": DEFAULT_THRESHOLD}
@@ -37,11 +53,15 @@ config = {"threshold": DEFAULT_THRESHOLD}
 # ---------- persistence ----------
 def load_all():
     global data, config
-    if os.path.exists(DATA_FILE):
-        with open(DATA_FILE, "r") as f:
-            raw = json.load(f)
-            data.update(raw.get("data", {}))
-            config.update(raw.get("config", {}))
+    path = DATA_FILE if DATA_FILE.exists() else LEGACY_DATA_FILE
+    if not path.exists():
+        return
+    with open(path, "r") as f:
+        raw = json.load(f)
+        data.update(raw.get("data", {}))
+        config.update(raw.get("config", {}))
+    if path != DATA_FILE:
+        save_all()
 
 
 def get_users():
@@ -55,7 +75,7 @@ def get_users():
 
 
 def save_all():
-    DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
     with open(DATA_FILE, "w") as f:
         json.dump({"data": data, "config": config}, f)
 
@@ -122,6 +142,7 @@ def get_quote(quote_type: int):
     try:
         return call_deepseek(prompt).strip().replace('"', '')
     except Exception as e:
+        _raise_if_402(e)
         print(e)
         return ""
 
@@ -158,7 +179,11 @@ async def process_day(app, day: str):
 
         lines.append(f"{user} — {total} {status}")
 
-    quote = get_quote(int(all_passed))
+    try:
+        quote = get_quote(int(all_passed))
+    except PaymentRequired:
+        await app.bot.send_message(chat_id=int(CHAT_ID), text=POX_MSG)
+        return
     if quote:
         lines.append("\n" + quote)
 
@@ -167,7 +192,10 @@ async def process_day(app, day: str):
 
 # ---------- commands ----------
 async def quote_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    quote = get_quote(int(context.args[0]) if context.args else 1)
+    try:
+        quote = get_quote(int(context.args[0]) if context.args else 1)
+    except PaymentRequired:
+        quote = POX_MSG
     await context.application.bot.send_message(chat_id=int(CHAT_ID), text=quote)
 
 
@@ -189,7 +217,11 @@ async def daily_job(app):
 async def daily_start_job(app):
     threshold = DAY_TO_THRESHOLD[get_day_of_week()]
     lines = [f"Отжиманий нужно сегодня сделать: {threshold}\n"]
-    quote = get_quote(2)
+    try:
+        quote = get_quote(2)
+    except PaymentRequired:
+        await app.bot.send_message(chat_id=int(CHAT_ID), text=POX_MSG)
+        return
     if quote:
         lines.append("\n" + quote)
     await app.bot.send_message(chat_id=int(CHAT_ID), text="\n".join(lines))

@@ -25,7 +25,21 @@ PRIORITY_NAMES = ("ukraine", "serbia")
 KICKOFF_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 TG_LIMIT = 4096
 RETRY_ATTEMPTS = 3
+POX_MSG = "💸 Pox chka"
 # ==========================================
+
+
+class PaymentRequired(Exception):
+    pass
+
+
+def _raise_if_402(exc):
+    resp = getattr(exc, "response", None)
+    if resp is not None and resp.status_code == 402:
+        raise PaymentRequired from exc
+    msg = str(exc)
+    if "402" in msg and "Payment Required" in msg:
+        raise PaymentRequired from exc
 
 
 def today_str():
@@ -148,6 +162,7 @@ def call_deepseek_search(day: str, kind: str):
                 raise RuntimeError("search returned nothing")
             return text
         except Exception as e:
+            _raise_if_402(e)
             last = e
             print(f"search {kind} {day} attempt {attempt}/{RETRY_ATTEMPTS}: {e}")
             if attempt < RETRY_ATTEMPTS:
@@ -229,6 +244,7 @@ date is YYYY-MM-DD of kickoff in Europe/Berlin.
                 raise RuntimeError("JSON is not an object")
             return parsed
         except Exception as e:
+            _raise_if_402(e)
             last = e
             print(f"json {kind} {day} attempt {attempt}/{RETRY_ATTEMPTS}: {e}")
             if attempt < RETRY_ATTEMPTS:
@@ -377,6 +393,8 @@ def build_digest(day: str, kind: str):
 async def send_digest(app, day: str, kind: str):
     try:
         text = build_digest(day, kind)
+    except PaymentRequired:
+        raise
     except Exception as e:
         print(e)
         label = "yesterday results" if kind == "results" else "today fixtures"
@@ -389,8 +407,12 @@ async def send_digest(app, day: str, kind: str):
 
 
 async def process_day(app):
-    await send_digest(app, yesterday_str(), "results")
-    await send_digest(app, today_str(), "fixtures")
+    try:
+        await send_digest(app, yesterday_str(), "results")
+        await send_digest(app, today_str(), "fixtures")
+    except PaymentRequired as e:
+        print(e)
+        await send_chat(app, POX_MSG)
 
 
 async def matches_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
