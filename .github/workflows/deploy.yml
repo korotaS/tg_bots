@@ -10,6 +10,7 @@ jobs:
     outputs:
       push_ups: ${{ steps.filter.outputs.push_ups }}
       football: ${{ steps.filter.outputs.football }}
+      korzh: ${{ steps.filter.outputs.korzh }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -22,10 +23,13 @@ jobs:
             football:
               - "football-matches-bot/**"
               - "docker-compose.yml"
+            korzh:
+              - "korzh-monitor-bot/**"
+              - "docker-compose.yml"
 
   deploy:
     needs: changes
-    if: needs.changes.outputs.push_ups == 'true' || needs.changes.outputs.football == 'true'
+    if: needs.changes.outputs.push_ups == 'true' || needs.changes.outputs.football == 'true' || needs.changes.outputs.korzh == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: rebuild changed bots
@@ -44,5 +48,8 @@ jobs:
             fi
             if [ "${{ needs.changes.outputs.football }}" = "true" ]; then
               SERVICES="$SERVICES football-matches-bot"
+            fi
+            if [ "${{ needs.changes.outputs.korzh }}" = "true" ]; then
+              SERVICES="$SERVICES korzh-monitor-bot"
             fi
             docker compose up -d --no-deps --build $SERVICES

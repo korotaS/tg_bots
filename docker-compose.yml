@@ -9,3 +9,7 @@ services:
     build: ./football-matches-bot
     env_file: ./football-matches-bot/.env
     restart: unless-stopped
+  korzh-monitor-bot:
+    build: ./korzh-monitor-bot
+    env_file: ./korzh-monitor-bot/.env
+    restart: unless-stopped
