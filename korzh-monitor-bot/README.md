@@ -8,6 +8,6 @@ Hourly check of three Max Korzh Istanbul ticket pages. Watches the sold-out spot
 
 First check after start always sends the current text. Later checks stay quiet while that text is unchanged, and message when it changes.
 
-`/check` — send current text now.
+`/start` and `/check` — send current text now.
 
 `.env`: `TELEGRAM_TOKEN`, `CHAT_ID`.

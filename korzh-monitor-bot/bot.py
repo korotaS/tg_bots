@@ -205,17 +205,28 @@ async def check_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 def setup_scheduler(app):
     async def job(context):
-        startup = not _seen
-        await run_check(app, startup=startup)
+        try:
+            await run_check(app, startup=not _seen)
+        except Exception as exc:
+            print(f"hourly check failed: {exc}")
 
-    app.job_queue.run_repeating(job, interval=INTERVAL, first=0)
+    # first=INTERVAL: the startup report is sent from post_init.
+    # first=0 is set before the scheduler starts and gets skipped as a misfire.
+    app.job_queue.run_repeating(job, interval=INTERVAL, first=INTERVAL)
+
+
+async def post_init(app):
+    try:
+        await run_check(app, startup=True)
+    except Exception as exc:
+        print(f"startup check failed: {exc}")
 
 
 def main():
     if not TOKEN or not CHAT_ID:
         raise SystemExit("Set TELEGRAM_TOKEN and CHAT_ID in korzh-monitor-bot/.env")
-    app = ApplicationBuilder().token(TOKEN).build()
-    app.add_handler(CommandHandler("check", check_cmd))
+    app = ApplicationBuilder().token(TOKEN).post_init(post_init).build()
+    app.add_handler(CommandHandler(["start", "check"], check_cmd))
     setup_scheduler(app)
     print("Bot started...")
     app.run_polling()
